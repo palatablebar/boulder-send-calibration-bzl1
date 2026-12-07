@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True)
@@ -11,6 +11,8 @@ class RankerCalibrationConfig:
     reach_weight: float = 0.35
     grade_penalty_weight: float = 0.60
     incut_weight: float = 0.25
+    spacing_weight: float = 0.15
+    tilt_weight: float = 0.10
     logit_bias: float = 0.10
     recent_send_penalty: float = 0.55
     angle_pref_bonus: float = 0.20
@@ -49,6 +51,9 @@ class ScoredRouteCandidate:
     energy_score: float
     is_valid: bool
     rank_reason: str
+    z_spacing: float = 0.0
+    z_tilt: float = 0.0
+    factor_contributions: dict[str, float] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

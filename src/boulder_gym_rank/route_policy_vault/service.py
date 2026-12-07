@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -47,6 +48,9 @@ def _validate_policy_spec(spec: BoulderPolicySpec) -> BoulderPolicySpec:
         raise ValueError("half_life_days must be > 0.")
     if spec.temperature <= 0.0:
         raise ValueError("temperature must be > 0.")
+    for weight_name in ("spacing_weight", "tilt_weight"):
+        if not math.isfinite(float(getattr(spec, weight_name))):
+            raise ValueError(f"{weight_name} must be finite.")
 
     return BoulderPolicySpec(
         angle_ratios=cleaned_ratios,
@@ -58,6 +62,8 @@ def _validate_policy_spec(spec: BoulderPolicySpec) -> BoulderPolicySpec:
         reach_weight=float(spec.reach_weight),
         grade_penalty_weight=float(spec.grade_penalty_weight),
         incut_weight=float(spec.incut_weight),
+        spacing_weight=float(spec.spacing_weight),
+        tilt_weight=float(spec.tilt_weight),
         logit_bias=float(spec.logit_bias),
         published_by=str(spec.published_by or "setter_admin"),
         note=str(spec.note or ""),
@@ -201,6 +207,8 @@ class RoutePolicyVaultService:
                 reach_weight=spec.reach_weight,
                 grade_penalty_weight=spec.grade_penalty_weight,
                 incut_weight=spec.incut_weight,
+                spacing_weight=spec.spacing_weight,
+                tilt_weight=spec.tilt_weight,
                 logit_bias=spec.logit_bias,
                 config_hash=cfg_hash,
             )
@@ -241,6 +249,8 @@ class RoutePolicyVaultService:
             reach_weight=float(payload.get("reach_weight", 0.35)),
             grade_penalty_weight=float(payload.get("grade_penalty_weight", 0.60)),
             incut_weight=float(payload.get("incut_weight", 0.25)),
+            spacing_weight=float(payload.get("spacing_weight", 0.15)),
+            tilt_weight=float(payload.get("tilt_weight", 0.10)),
             logit_bias=float(payload.get("logit_bias", 0.10)),
             published_by=str(payload.get("published_by", "setter_admin")),
             note=str(payload.get("note", "")),

@@ -355,6 +355,19 @@ class ClimberContextPrepService:
         return context, anomalies, False
 
     @staticmethod
+    def row_member_token(raw_item: ClimberRequest | dict[str, Any], row_index: int) -> str:
+        """Return the member id token used for a batch row, matching quarantine ``ROW-n`` ids."""
+        if isinstance(raw_item, ClimberRequest):
+            raw_member = raw_item.member_id
+        elif isinstance(raw_item, dict):
+            raw_member = raw_item.get("member_id")
+        else:
+            raw_member = None
+        if _is_sentinel(raw_member):
+            return f"ROW-{row_index}"
+        return str(raw_member).strip()
+
+    @staticmethod
     def _clean_id_collection(raw_items: Any) -> tuple[list[str], list[str]]:
         if not raw_items:
             return [], []

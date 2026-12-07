@@ -62,13 +62,29 @@ class BoulderRankLogService:
         intercepts: Iterable[StripInterceptRecord] = (),
         isolated_climber_count: int = 0,
         audit_id: str | None = None,
+        recommendation_id: str | None = None,
+        run_kind: str = "SINGLE",
+        idempotency_key: str | None = None,
     ) -> RankAuditEntry:
-        """Write a ranking audit entry and its strip interceptions atomically into SQLite WAL."""
+        """Write a ranking audit entry and its strip interceptions atomically into SQLite WAL.
+
+        When ``idempotency_key`` already has a ledger row (e.g. a batch member retried
+        one-to-one), the original accounting row is returned unchanged and no second row or
+        intercept set is written, so a batch-to-single retry never double-counts.
+        """
         intercept_list = list(intercepts)
-        entry_id = audit_id or f"AUD-{uuid.uuid4().hex[:12].upper()}"
-        created_at = utc_now_iso()
         route_tuple = tuple(str(r) for r in final_route_ids)
         clean_angles = {str(k): int(v) for k, v in angle_counts.items()}
+
+        if idempotency_key:
+            existing_row = self._vault.fetch_audit_by_idempotency_key(str(idempotency_key))
+            if existing_row is not None:
+                parsed_row = SqliteWalVault._parse_audit_row(existing_row)
+                self._summary_cache.clear()
+                return self._entry_from_row(parsed_row, deduplicated=True)
+
+        entry_id = audit_id or f"AUD-{uuid.uuid4().hex[:12].upper()}"
+        created_at = utc_now_iso()
 
         payload = {
             "audit_id": entry_id,
@@ -82,6 +98,9 @@ class BoulderRankLogService:
             "final_route_ids": list(route_tuple),
             "angle_counts": clean_angles,
             "created_at_utc": created_at,
+            "recommendation_id": recommendation_id,
+            "run_kind": str(run_kind or "SINGLE"),
+            "idempotency_key": idempotency_key,
         }
         intercept_dicts = [
             {
@@ -109,27 +128,45 @@ class BoulderRankLogService:
             final_route_ids=route_tuple,
             angle_counts=clean_angles,
             created_at_utc=created_at,
+            recommendation_id=recommendation_id,
+            run_kind=str(run_kind or "SINGLE"),
+            idempotency_key=idempotency_key,
+            deduplicated=False,
+        )
+
+    @staticmethod
+    def _entry_from_row(row: dict[str, Any], deduplicated: bool = False) -> RankAuditEntry:
+        return RankAuditEntry(
+            audit_id=str(row["audit_id"]),
+            member_id=str(row["member_id"]),
+            policy_version=int(row["policy_version"]),
+            config_hash=str(row["config_hash"]),
+            candidate_count=int(row["candidate_count"]),
+            active_count=int(row["active_count"]),
+            filtered_strip_count=int(row["filtered_strip_count"]),
+            isolated_climber_count=int(row["isolated_climber_count"]),
+            final_route_ids=tuple(row["final_route_ids"]),
+            angle_counts=dict(row["angle_counts"]),
+            created_at_utc=str(row["created_at_utc"]),
+            recommendation_id=row.get("recommendation_id"),
+            run_kind=str(row.get("run_kind") or "SINGLE"),
+            idempotency_key=row.get("idempotency_key"),
+            deduplicated=deduplicated,
         )
 
     def list_entries(self, limit: int = 100) -> list[RankAuditEntry]:
         """Load recent persisted ranking audit entries."""
         rows = self._vault.fetch_audit_entries(limit=limit)
-        return [
-            RankAuditEntry(
-                audit_id=str(row["audit_id"]),
-                member_id=str(row["member_id"]),
-                policy_version=int(row["policy_version"]),
-                config_hash=str(row["config_hash"]),
-                candidate_count=int(row["candidate_count"]),
-                active_count=int(row["active_count"]),
-                filtered_strip_count=int(row["filtered_strip_count"]),
-                isolated_climber_count=int(row["isolated_climber_count"]),
-                final_route_ids=tuple(row["final_route_ids"]),
-                angle_counts=dict(row["angle_counts"]),
-                created_at_utc=str(row["created_at_utc"]),
-            )
-            for row in rows
-        ]
+        return [self._entry_from_row(row) for row in rows]
+
+    def list_entries_by_recommendation(
+        self, recommendation_id: str, limit: int = 200
+    ) -> list[RankAuditEntry]:
+        """Load ledger entries belonging to one recommendation batch/retry."""
+        rows = self._vault.fetch_audit_entries_by_recommendation(
+            recommendation_id, limit=limit
+        )
+        return [self._entry_from_row(row) for row in rows]
 
     def list_intercepts(self, limit: int = 200) -> list[StripInterceptRecord]:
         """Load recent persisted route strip/window interception records."""

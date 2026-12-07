@@ -29,6 +29,8 @@ class BoulderPolicySpec:
     reach_weight: float = 0.35
     grade_penalty_weight: float = 0.60
     incut_weight: float = 0.25
+    spacing_weight: float = 0.15
+    tilt_weight: float = 0.10
     logit_bias: float = 0.10
     published_by: str = "setter_admin"
     note: str = ""
@@ -45,6 +47,8 @@ class BoulderPolicySpec:
             "reach_weight": round(float(self.reach_weight), 8),
             "grade_penalty_weight": round(float(self.grade_penalty_weight), 8),
             "incut_weight": round(float(self.incut_weight), 8),
+            "spacing_weight": round(float(self.spacing_weight), 8),
+            "tilt_weight": round(float(self.tilt_weight), 8),
             "logit_bias": round(float(self.logit_bias), 8),
         }
 

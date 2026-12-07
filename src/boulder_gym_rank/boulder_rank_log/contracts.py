@@ -29,6 +29,10 @@ class RankAuditEntry:
     final_route_ids: tuple[str, ...]
     angle_counts: dict[str, int]
     created_at_utc: str
+    recommendation_id: str | None = None
+    run_kind: str = "SINGLE"
+    idempotency_key: str | None = None
+    deduplicated: bool = False
 
 
 @dataclass(frozen=True)

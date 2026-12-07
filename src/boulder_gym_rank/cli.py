@@ -208,6 +208,18 @@ def build_parser() -> argparse.ArgumentParser:
 
     rec_p = sub.add_parser("recommend", help="Recommend routes from a climber JSON file")
     rec_p.add_argument("--input", required=True, help="Path to climber request JSON")
+    rec_p.add_argument(
+        "--recommendation-id",
+        default="",
+        help="Stable recommendation id for idempotent batch/retry accounting",
+    )
+
+    retry_p = sub.add_parser(
+        "retry",
+        help="Retry one member of an existing recommendation batch as a single request",
+    )
+    retry_p.add_argument("--recommendation-id", required=True, help="Original batch recommendation id")
+    retry_p.add_argument("--input", required=True, help="Path to corrected climber request JSON")
 
     eval_p = sub.add_parser("eval", help="Evaluate offline ranking sessions JSON")
     eval_p.add_argument("--input", required=True, help="Path to evaluation sessions JSON")
@@ -256,11 +268,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "recommend":
         engine = BoulderRerankEngine(db_path=args.db_path)
         payload = json.loads(Path(args.input).read_text(encoding="utf-8"))
-        out = (
-            engine.recommend_batch(payload)
-            if isinstance(payload, list)
-            else engine.recommend_single(payload)
-        )
+        recommendation_id = args.recommendation_id or None
+        if isinstance(payload, list):
+            out = engine.recommend_batch(payload, recommendation_id=recommendation_id)
+        else:
+            out = engine.recommend_single(payload, recommendation_id=recommendation_id)
+        print(json.dumps(out, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "retry":
+        engine = BoulderRerankEngine(db_path=args.db_path)
+        climber_payload = json.loads(Path(args.input).read_text(encoding="utf-8"))
+        out = engine.recommend_retry(args.recommendation_id, climber_payload)
         print(json.dumps(out, ensure_ascii=False, indent=2))
         return 0
 

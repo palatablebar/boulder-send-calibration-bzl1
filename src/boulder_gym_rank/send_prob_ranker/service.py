@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from typing import Iterable
+from typing import Any, Iterable
 
 from boulder_gym_rank.send_prob_ranker.contracts import (
     RankCandidateInput,
@@ -68,6 +68,9 @@ class SendProbabilityRankerService:
         self._config = config or RankerCalibrationConfig()
         self._cache: dict[str, SendRankBatchResult] = {}
         self._invalidation_events: list[str] = []
+        self._feature_version: int = 0
+        self._features_hash: str = "unversioned"
+        self._feature_invalidation_events: list[dict[str, Any]] = []
 
     @property
     def config(self) -> RankerCalibrationConfig:
@@ -83,6 +86,48 @@ class SendProbabilityRankerService:
     def invalidation_history(self) -> tuple[str, ...]:
         """Return sequence of config_hash values processed via invalidation broadcasts."""
         return tuple(self._invalidation_events)
+
+    @property
+    def feature_version(self) -> int:
+        """Return the catalog feature version currently namespacing the score cache."""
+        return self._feature_version
+
+    @property
+    def features_hash(self) -> str:
+        """Return the catalog feature fingerprint currently namespacing the score cache."""
+        return self._features_hash
+
+    @property
+    def feature_invalidation_history(self) -> tuple[dict[str, Any], ...]:
+        """Return ordered route-feature invalidation events."""
+        return tuple(self._feature_invalidation_events)
+
+    def invalidate_for_feature_update(
+        self,
+        feature_version: int,
+        features_hash: str,
+    ) -> int:
+        """Evict all cached score plans immediately after route features change.
+
+        The cache namespace is also keyed by ``feature_version``/``features_hash`` and
+        every normalized z-value, so a stale entry can never be served after an update.
+        """
+        evicted = len(self._cache)
+        self._cache.clear()
+        self.sync_feature_namespace(feature_version, features_hash)
+        self._feature_invalidation_events.append(
+            {
+                "feature_version": self._feature_version,
+                "features_hash": self._features_hash,
+                "evicted": evicted,
+            }
+        )
+        return evicted
+
+    def sync_feature_namespace(self, feature_version: int, features_hash: str) -> None:
+        """Align the cache namespace with the persisted catalog version without evicting."""
+        self._feature_version = int(feature_version)
+        self._features_hash = str(features_hash)
 
     def invalidate_for_config_hash(
         self,
@@ -100,6 +145,8 @@ class SendProbabilityRankerService:
                 reach_weight=self._config.reach_weight,
                 grade_penalty_weight=self._config.grade_penalty_weight,
                 incut_weight=self._config.incut_weight,
+                spacing_weight=self._config.spacing_weight,
+                tilt_weight=self._config.tilt_weight,
                 logit_bias=self._config.logit_bias,
                 recent_send_penalty=self._config.recent_send_penalty,
                 angle_pref_bonus=self._config.angle_pref_bonus,
@@ -108,28 +155,50 @@ class SendProbabilityRankerService:
         self._invalidation_events.append(new_config_hash)
         return evicted
 
-    def score_single_logit(
+    def score_candidate_with_breakdown(
         self,
         candidate: RankCandidateInput,
         cfg: RankerCalibrationConfig | None = None,
-    ) -> tuple[float, float, float, str]:
-        """Score a single route deterministically without inspecting any sibling batch items."""
+    ) -> tuple[float, float, float, str, dict[str, float]]:
+        """Score one route and return the auditable additive factor breakdown."""
         active = cfg or self._config
+        zero_breakdown = {
+            "base_raw_logit": 0.0,
+            "logit_bias": 0.0,
+            "reach_term": 0.0,
+            "spacing_z_term": 0.0,
+            "tilt_z_term": 0.0,
+            "incut_term": 0.0,
+            "crux_density_term": 0.0,
+            "angle_preference_bonus": 0.0,
+            "recent_send_penalty": 0.0,
+            "grade_penalty": 0.0,
+            "raw_combined_logit": 0.0,
+            "temperature": float(max(1e-4, float(active.temperature))),
+            "calibrated_logit": 0.0,
+        }
         if not candidate.is_valid or not math.isfinite(float(candidate.raw_logit)):
-            return 0.0, 0.0, 0.0, "MASKED_INVALID_CANDIDATE"
+            return 0.0, 0.0, 0.0, "MASKED_INVALID_CANDIDATE", zero_breakdown
 
         temp = max(1e-4, float(active.temperature))
         grade_pen = active.grade_penalty_weight * abs(float(candidate.grade_gap))
         reach_term = active.reach_weight * (float(candidate.reach_compatibility) - 1.0)
         incut_term = active.incut_weight * float(candidate.z_incut)
+        # Standardized hold spacing and wall tilt enter the completion logit directly,
+        # so they move both calibrated send probability and the ranked ordering.
+        spacing_term = active.spacing_weight * float(candidate.z_spacing)
+        tilt_term = active.tilt_weight * float(candidate.z_tilt)
         pref_term = active.angle_pref_bonus if candidate.is_preferred_angle else 0.0
         repeat_pen = active.recent_send_penalty if candidate.is_recent_send else 0.0
         crux_adj = -0.10 * max(0.0, float(candidate.z_crux_density))
+        bias_term = float(active.logit_bias)
 
         raw_combined = (
             float(candidate.raw_logit)
-            + active.logit_bias
+            + bias_term
             + reach_term
+            + spacing_term
+            + tilt_term
             + incut_term
             + pref_term
             + crux_adj
@@ -147,7 +216,33 @@ class SendProbabilityRankerService:
             energy_score = math.log1p(math.exp(calibrated_logit))
 
         reason = "RECENT_SEND_PENALIZED" if candidate.is_recent_send else "CALIBRATED_ACTIVE"
-        return calibrated_logit, send_prob, energy_score, reason
+        breakdown = {
+            "base_raw_logit": float(candidate.raw_logit),
+            "logit_bias": bias_term,
+            "reach_term": reach_term,
+            "spacing_z_term": spacing_term,
+            "tilt_z_term": tilt_term,
+            "incut_term": incut_term,
+            "crux_density_term": crux_adj,
+            "angle_preference_bonus": pref_term,
+            "recent_send_penalty": -repeat_pen,
+            "grade_penalty": -grade_pen,
+            "raw_combined_logit": raw_combined,
+            "temperature": temp,
+            "calibrated_logit": calibrated_logit,
+        }
+        return calibrated_logit, send_prob, energy_score, reason, breakdown
+
+    def score_single_logit(
+        self,
+        candidate: RankCandidateInput,
+        cfg: RankerCalibrationConfig | None = None,
+    ) -> tuple[float, float, float, str]:
+        """Score a single route deterministically without inspecting any sibling batch items."""
+        cal_logit, send_prob, energy_score, reason, _ = (
+            self.score_candidate_with_breakdown(candidate, cfg=cfg)
+        )
+        return cal_logit, send_prob, energy_score, reason
 
     def rank_candidates(
         self,
@@ -158,7 +253,12 @@ class SendProbabilityRankerService:
         """Calibrate and sort candidates by send probability while preserving masked batch invariance."""
         active_cfg = cfg or self._config
         items = list(candidates)
-        cache_key = self._build_cache_key(active_cfg.config_hash, items)
+        cache_key = self._build_cache_key(
+            active_cfg,
+            items,
+            feature_version=self._feature_version,
+            features_hash=self._features_hash,
+        )
         if use_cache and cache_key in self._cache:
             cached = self._cache[cache_key]
             return SendRankBatchResult(
@@ -176,15 +276,19 @@ class SendProbabilityRankerService:
         energies: list[float] = []
         reasons: list[str] = []
         valid_mask: list[bool] = []
+        breakdowns: list[dict[str, float]] = []
 
         for item in items:
-            cal_logit, s_prob, energy, reason = self.score_single_logit(item, cfg=active_cfg)
+            cal_logit, s_prob, energy, reason, breakdown = (
+                self.score_candidate_with_breakdown(item, cfg=active_cfg)
+            )
             is_ok = bool(item.is_valid and math.isfinite(float(item.raw_logit)))
             calibrated_logits.append(cal_logit)
             send_probs.append(s_prob)
             energies.append(energy)
             reasons.append(reason)
             valid_mask.append(is_ok)
+            breakdowns.append(breakdown)
 
         lse = shifted_logsumexp(calibrated_logits, valid_mask=valid_mask)
         softmax_weights = shifted_softmax(calibrated_logits, valid_mask=valid_mask)
@@ -202,6 +306,9 @@ class SendProbabilityRankerService:
                     energy_score=energies[idx],
                     is_valid=valid_mask[idx],
                     rank_reason=reasons[idx],
+                    z_spacing=float(item.z_spacing),
+                    z_tilt=float(item.z_tilt),
+                    factor_contributions=dict(breakdowns[idx]),
                 )
             )
 
@@ -231,12 +338,22 @@ class SendProbabilityRankerService:
         return result
 
     @staticmethod
-    def _build_cache_key(config_hash: str, items: list[RankCandidateInput]) -> str:
+    def _build_cache_key(
+        cfg: RankerCalibrationConfig,
+        items: list[RankCandidateInput],
+        feature_version: int = 0,
+        features_hash: str = "unversioned",
+    ) -> str:
         canonical = [
             (
                 item.route_id,
                 item.wall_angle_type,
                 round(float(item.raw_logit), 8) if math.isfinite(float(item.raw_logit)) else "nan",
+                round(float(item.z_spacing), 8),
+                round(float(item.z_tilt), 8),
+                round(float(item.z_grade_delta), 8),
+                round(float(item.z_crux_density), 8),
+                round(float(item.z_incut), 8),
                 round(float(item.grade_gap), 6),
                 round(float(item.reach_compatibility), 6),
                 item.is_preferred_angle,
@@ -245,5 +362,25 @@ class SendProbabilityRankerService:
             )
             for item in sorted(items, key=lambda c: c.route_id)
         ]
-        raw = json.dumps({"config_hash": config_hash, "items": canonical}, sort_keys=True)
+        weight_canonical = {
+            "temperature": round(float(cfg.temperature), 8),
+            "reach_weight": round(float(cfg.reach_weight), 8),
+            "grade_penalty_weight": round(float(cfg.grade_penalty_weight), 8),
+            "incut_weight": round(float(cfg.incut_weight), 8),
+            "spacing_weight": round(float(cfg.spacing_weight), 8),
+            "tilt_weight": round(float(cfg.tilt_weight), 8),
+            "logit_bias": round(float(cfg.logit_bias), 8),
+            "recent_send_penalty": round(float(cfg.recent_send_penalty), 8),
+            "angle_pref_bonus": round(float(cfg.angle_pref_bonus), 8),
+        }
+        raw = json.dumps(
+            {
+                "config_hash": cfg.config_hash,
+                "feature_version": int(feature_version),
+                "features_hash": features_hash,
+                "weights": weight_canonical,
+                "items": canonical,
+            },
+            sort_keys=True,
+        )
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()

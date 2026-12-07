@@ -31,6 +31,14 @@ ROUTE_MANIFEST: tuple[dict[str, str], ...] = (
     {"method": "POST", "path": "/api/audit/export", "summary": "Atomically export audit ledger JSON via os.replace"},
     {"method": "POST", "path": "/api/eval/offline", "summary": "Compute offline NDCG@K, MRR, and angle diversity metrics"},
     {"method": "POST", "path": "/api/pipeline/recommend", "summary": "Run full end-to-end climber recommendation pipeline"},
+    {"method": "GET", "path": "/api/baseline/cohorts", "summary": "Inspect mid-grade anchor policy and shared-baseline cohort membership"},
+    {"method": "POST", "path": "/api/baseline/resolve", "summary": "Resolve the baseline-sharing decision for one climber"},
+    {"method": "GET", "path": "/api/catalog/feature-state", "summary": "Catalog feature version/hash and score-cache invalidation diagnostics"},
+    {"method": "POST", "path": "/api/catalog/routes", "summary": "Upsert route features and immediately invalidate stale score caches"},
+    {"method": "POST", "path": "/api/recommendations/batch", "summary": "Run an idempotent recommendation batch with a stable recommendation_id"},
+    {"method": "GET", "path": "/api/recommendations", "summary": "List recent recommendation batches"},
+    {"method": "GET", "path": "/api/recommendations/{id}", "summary": "Query batch members, original anomalies, retries, and ledger entries"},
+    {"method": "POST", "path": "/api/recommendations/{id}/retry", "summary": "Retry one batch member as a single recommendation without double accounting"},
 )
 
 
@@ -136,7 +144,38 @@ class BoulderRequestHandler(BaseHTTPRequestHandler):
                 )
                 return
 
+            if path == "/api/baseline/cohorts":
+                self._send_json(HTTPStatus.OK, self.server.engine.list_baseline_cohorts())
+                return
+
+            if path == "/api/catalog/feature-state":
+                self._send_json(HTTPStatus.OK, self.server.engine.catalog_feature_state())
+                return
+
+            if path == "/api/recommendations":
+                limit = int((query.get("limit") or ["50"])[0])
+                self._send_json(
+                    HTTPStatus.OK,
+                    {"recommendation_batches": self.server.engine.list_recommendation_batches(limit=limit)},
+                )
+                return
+
+            if path.startswith("/api/recommendations/"):
+                rec_id = path[len("/api/recommendations/"):].strip("/")
+                if not rec_id or "/" in rec_id:
+                    self._send_json(
+                        HTTPStatus.NOT_FOUND, {"error": "NOT_FOUND", "path": path}
+                    )
+                    return
+                view = self.server.engine.get_recommendation_batch(rec_id)
+                self._send_json(HTTPStatus.OK, view)
+                return
+
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "NOT_FOUND", "path": path})
+        except LookupError as exc:
+            self._send_json(
+                HTTPStatus.NOT_FOUND, {"error": "NOT_FOUND", "message": str(exc)}
+            )
         except Exception as exc:
             self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
 
@@ -263,16 +302,79 @@ class BoulderRequestHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/pipeline/recommend":
+                recommendation_id = payload.get("recommendation_id")
                 if "climbers" in payload:
                     res = engine.recommend_batch(
                         list(payload["climbers"]),
                         routes_override=payload.get("routes"),
+                        recommendation_id=recommendation_id,
                     )
                 else:
                     res = engine.recommend_single(
                         payload.get("climber") or payload,
                         routes_override=payload.get("routes"),
+                        recommendation_id=recommendation_id,
                     )
+                self._send_json(HTTPStatus.OK, res)
+                return
+
+            if path == "/api/baseline/resolve":
+                climber = payload.get("climber") or payload
+                self._send_json(HTTPStatus.OK, engine.resolve_baseline(climber))
+                return
+
+            if path == "/api/catalog/routes":
+                routes = payload.get("routes") or []
+                if not isinstance(routes, list) or not routes:
+                    raise ValueError("Request body must contain a non-empty 'routes' list.")
+                count = engine.upsert_catalog_routes(routes)
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "upserted": count,
+                        "feature_state": engine.catalog_feature_state(),
+                    },
+                )
+                return
+
+            if path == "/api/recommendations/batch":
+                climbers = payload.get("climbers") or payload.get("requests") or []
+                if not isinstance(climbers, list) or not climbers:
+                    raise ValueError("Request body must contain a non-empty 'climbers' list.")
+                res = engine.recommend_batch(
+                    list(climbers),
+                    routes_override=payload.get("routes"),
+                    recommendation_id=payload.get("recommendation_id"),
+                )
+                self._send_json(HTTPStatus.OK, res)
+                return
+
+            if path == "/api/recommendations/retry":
+                rec_id = str(payload.get("recommendation_id") or "")
+                if not rec_id:
+                    raise ValueError("'recommendation_id' is required for a single-person retry.")
+                climber = payload.get("climber") or payload.get("member") or payload
+                res = engine.recommend_retry(
+                    rec_id,
+                    climber,
+                    routes_override=payload.get("routes"),
+                )
+                self._send_json(HTTPStatus.OK, res)
+                return
+
+            if path.startswith("/api/recommendations/") and path.endswith("/retry"):
+                rec_id = path[len("/api/recommendations/"): -len("/retry")].strip("/")
+                if not rec_id or "/" in rec_id:
+                    self._send_json(
+                        HTTPStatus.NOT_FOUND, {"error": "NOT_FOUND", "path": path}
+                    )
+                    return
+                climber = payload.get("climber") or payload.get("member") or payload
+                res = engine.recommend_retry(
+                    rec_id,
+                    climber,
+                    routes_override=payload.get("routes"),
+                )
                 self._send_json(HTTPStatus.OK, res)
                 return
 

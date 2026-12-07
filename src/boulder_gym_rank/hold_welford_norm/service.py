@@ -16,6 +16,43 @@ from boulder_gym_rank.hold_welford_norm.contracts import (
 )
 
 
+def freeze_moment_snapshot(
+    feature_names: tuple[str, ...],
+    count: int,
+    means: Iterable[float],
+    variances: Iterable[float],
+    eps: float = DEFAULT_EPSILON,
+) -> WelfordFeatureStats:
+    """Build a frozen, hashed Welford snapshot from (possibly shrunk) moments."""
+    means_t = tuple(float(m) for m in means)
+    variances_t = tuple(max(0.0, float(v)) for v in variances)
+    if len(means_t) != len(variances_t):
+        raise ValueError("means and variances must have identical length.")
+    stds = tuple(math.sqrt(var + eps) for var in variances_t)
+    m2s = tuple(var * max(1, int(count)) for var in variances_t)
+    payload = {
+        "feature_names": list(feature_names),
+        "count": int(count),
+        "means": [round(m, 12) for m in means_t],
+        "variances": [round(v, 12) for v in variances_t],
+        "eps": float(eps),
+    }
+    stats_hash = hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()[:16]
+    return WelfordFeatureStats(
+        feature_names=feature_names,
+        count=int(count),
+        means=means_t,
+        m2s=m2s,
+        variances=variances_t,
+        stds=stds,
+        eps=float(eps),
+        frozen=True,
+        stats_hash=stats_hash,
+    )
+
+
 class WelfordOnlineAccumulator:
     """Single-pass Welford moment accumulator resistant to catastrophic cancellation."""
 
