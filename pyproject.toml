@@ -1,0 +1,18 @@
+[build-system]
+requires = []
+build-backend = ""
+
+[project]
+name = "boulder-gym-rank"
+version = "0.1.0"
+description = "Indoor bouldering route ranking, wall-angle diversification, and reset-age reranking engine"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+boulder-gym-rank = "boulder_gym_rank.cli:main"
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

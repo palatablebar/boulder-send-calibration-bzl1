@@ -1,0 +1,88 @@
+{
+  "query_time_utc": "2026-12-06T08:00:00Z",
+  "constant_feature_probe_routes": [
+    {
+      "route_id": "BLD-CONST-A",
+      "wall_angle_type": "overhang",
+      "wall_tilt_deg": 30.0,
+      "v_grade": 4,
+      "hold_spacing_cm": 100000.0,
+      "hold_incut_score": 0.50,
+      "crux_move_count": 6,
+      "base_quality_score": 120.0,
+      "set_at": "2026-12-05T08:00:00Z",
+      "strip_at": "2026-12-20T08:00:00Z",
+      "status": "active",
+      "is_valid": true
+    },
+    {
+      "route_id": "BLD-CONST-B",
+      "wall_angle_type": "overhang",
+      "wall_tilt_deg": 30.0,
+      "v_grade": 4,
+      "hold_spacing_cm": 100000.0,
+      "hold_incut_score": 0.50,
+      "crux_move_count": 6,
+      "base_quality_score": -120.0,
+      "set_at": "2026-12-05T08:00:00Z",
+      "strip_at": "2026-12-20T08:00:00Z",
+      "status": "active",
+      "is_valid": true
+    },
+    {
+      "route_id": "BLD-PAD-MASKED",
+      "wall_angle_type": "slab",
+      "wall_tilt_deg": -8.0,
+      "v_grade": 9,
+      "hold_spacing_cm": 999999.0,
+      "hold_incut_score": 0.01,
+      "crux_move_count": 20,
+      "base_quality_score": 500.0,
+      "set_at": "2026-12-01T08:00:00Z",
+      "strip_at": "2026-12-30T08:00:00Z",
+      "status": "active",
+      "is_valid": false
+    }
+  ],
+  "boundary_and_corrupt_routes": [
+    {
+      "route_id": "BLD-EXACT-STRIP",
+      "wall_angle_type": "vertical",
+      "wall_tilt_deg": 2.0,
+      "v_grade": 3,
+      "hold_spacing_cm": 65.0,
+      "hold_incut_score": 0.70,
+      "crux_move_count": 5,
+      "base_quality_score": 3.5,
+      "set_at": "2026-11-10T08:00:00Z",
+      "strip_at": "2026-12-06T08:00:00Z",
+      "status": "active"
+    },
+    {
+      "route_id": "BLD-EXACT-SET",
+      "wall_angle_type": "vertical",
+      "wall_tilt_deg": 2.0,
+      "v_grade": 3,
+      "hold_spacing_cm": 65.0,
+      "hold_incut_score": 0.70,
+      "crux_move_count": 5,
+      "base_quality_score": 2.2,
+      "set_at": "2026-12-06T08:00:00Z",
+      "strip_at": "2027-01-06T08:00:00Z",
+      "status": "active"
+    },
+    {
+      "route_id": "BLD-ZERO-WINDOW",
+      "wall_angle_type": "roof",
+      "wall_tilt_deg": 65.0,
+      "v_grade": 5,
+      "hold_spacing_cm": 88.0,
+      "hold_incut_score": 0.60,
+      "crux_move_count": 7,
+      "base_quality_score": 2.1,
+      "set_at": "2026-12-06T08:00:00Z",
+      "strip_at": "2026-12-06T08:00:00Z",
+      "status": "active"
+    }
+  ]
+}

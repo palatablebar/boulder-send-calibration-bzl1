@@ -1,0 +1,48 @@
+[
+  {
+    "member_id": "MEM-1042",
+    "wingspan_cm": "176.5",
+    "ape_index_cm": "+3.5",
+    "max_v_grade": " v4 ",
+    "flash_v_grade": "V3",
+    "session_fatigue_ratio": 0.25,
+    "preferred_angles": ["overhang", "vertical"],
+    "recent_sends": ["BLD-VERT-007", "BLD-VERT-007", "BLD-SLAB-001"],
+    "excluded_route_ids": [],
+    "query_time_utc": "2026-12-06T16:00:00+08:00",
+    "top_k": 8
+  },
+  {
+    "member_id": "MEM-2088",
+    "wingspan_cm": "N/A",
+    "ape_index_cm": "unknown",
+    "max_v_grade": "V5+",
+    "flash_v_grade": "V4",
+    "session_fatigue_ratio": 0.15,
+    "preferred_angles": ["roof", "slab"],
+    "recent_sends": ["", null, "BLD-ROOF-012"],
+    "excluded_route_ids": ["BLD-SLAB-002"],
+    "query_time_utc": "2026-12-06T08:00:00Z",
+    "top_k": 10
+  },
+  {
+    "member_id": "MEM-BAD-9001",
+    "wingspan_cm": 395.0,
+    "ape_index_cm": 0.0,
+    "max_v_grade": "V22",
+    "flash_v_grade": "V2",
+    "session_fatigue_ratio": -0.4,
+    "preferred_angles": ["unknown_wall"],
+    "recent_sends": ["BLD-001"],
+    "query_time_utc": "not-a-timestamp",
+    "top_k": 5
+  },
+  {
+    "member_id": "",
+    "wingspan_cm": 168.0,
+    "max_v_grade": "V3",
+    "flash_v_grade": "V2",
+    "query_time_utc": "2026-12-06T08:00:00Z",
+    "top_k": 5
+  }
+]

@@ -1,0 +1,39 @@
+[
+  {
+    "session_id": "EVAL-S01",
+    "ranked_route_ids": ["BLD-OVH-008", "BLD-VERT-004", "BLD-SLAB-001", "BLD-ROOF-011", "BLD-VERT-005"],
+    "ranked_angle_types": ["overhang", "vertical", "slab", "roof", "vertical"],
+    "relevant_sends": {
+      "BLD-VERT-004": 2.0,
+      "BLD-ROOF-011": 1.0,
+      "BLD-SLAB-001": 1.0
+    },
+    "k": 5
+  },
+  {
+    "session_id": "EVAL-S02-NO-SENDS",
+    "ranked_route_ids": ["BLD-SLAB-002", "BLD-VERT-006"],
+    "ranked_angle_types": ["slab", "vertical"],
+    "relevant_sends": {},
+    "k": 5
+  },
+  {
+    "session_id": "EVAL-S03-EMPTY-RANK",
+    "ranked_route_ids": [],
+    "ranked_angle_types": [],
+    "relevant_sends": {
+      "BLD-OVH-008": 1.0
+    },
+    "k": 5
+  },
+  {
+    "session_id": "EVAL-S04-ZERO-GAINS",
+    "ranked_route_ids": ["BLD-SLAB-001", "BLD-VERT-007"],
+    "ranked_angle_types": ["slab", "vertical"],
+    "relevant_sends": {
+      "BLD-SLAB-001": 0.0,
+      "BLD-VERT-007": 0.0
+    },
+    "k": 5
+  }
+]

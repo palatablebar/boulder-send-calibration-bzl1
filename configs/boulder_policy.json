@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "angle_ratios": {
+    "slab": "0.25",
+    "vertical": "0.35",
+    "overhang": "0.25",
+    "roof": "0.15"
+  },
+  "window_size": 3,
+  "max_consecutive_same_angle": 1,
+  "half_life_days": 14.0,
+  "freshness_weight": 0.45,
+  "temperature": 1.25,
+  "reach_weight": 0.35,
+  "grade_penalty_weight": 0.60,
+  "incut_weight": 0.25,
+  "logit_bias": 0.10,
+  "published_by": "head_setter_lin",
+  "note": "Initial 2026 winter reset rotation balance across four wall sectors"
+}

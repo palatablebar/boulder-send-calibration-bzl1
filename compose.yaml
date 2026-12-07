@@ -1,0 +1,17 @@
+services:
+  boulder-rank:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "19414:8000"
+    environment:
+      BOULDER_HOST: "0.0.0.0"
+      BOULDER_PORT: "8000"
+      BOULDER_DB_PATH: "/tmp/boulder_gym_rank.sqlite"
+      BOULDER_EXPORT_DIR: "/tmp/boulder_exports"
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
